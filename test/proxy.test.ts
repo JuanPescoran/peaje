@@ -227,6 +227,27 @@ describe('cuando algo falla', () => {
     assert.equal((await primero).estado, 200);
   });
 
+  it('una llave con pedidos lentos no deja sin puesto a las demás', async (t) => {
+    const soltar: (() => void)[] = [];
+    const { portero, con, llaves, usados } = await montar(
+      t,
+      (req, res) => {
+        if (req.url === '/lento') soltar.push(() => res.end('ok'));
+        else res.end('ok');
+      },
+      { maximo: 4 },
+    );
+    const lentos = [1, 2].map(() => llamar(`${portero}/lento`, { cabeceras: con }));
+    while (soltar.length < 2) await new Promise((seguir) => setTimeout(seguir, 5));
+    assert.equal((await llamar(portero, { cabeceras: con })).estado, 503);
+    assert.equal(usados(), 2, 'el que no encontró puesto no gasta cupo');
+    const otra = llaves.crear({ nombre: 'Beto', porMinuto: 5, porMes: 50 }) ?? '';
+    assert.equal((await llamar(portero, { cabeceras: { 'X-API-Key': otra } })).estado, 200);
+    for (const terminar of soltar) terminar();
+    for (const lento of lentos) assert.equal((await lento).estado, 200);
+    assert.equal((await llamar(portero, { cabeceras: con })).estado, 200);
+  });
+
   it('503 y nadie pasa si no se puede contar', async (t) => {
     const { portero, con, base, recibidos } = await montar(t);
     base.exec('DROP TABLE uso');
