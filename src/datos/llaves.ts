@@ -1,6 +1,7 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { decidir, diaDe, type Limite } from '../reglas/cupo.ts';
+import { huellaDe } from '../huella.ts';
+import { type Calendario, calendarioDe, decidir, type Limite } from '../reglas/cupo.ts';
 import type { LlaveNueva } from '../reglas/llave.ts';
 import { transaccion } from './base.ts';
 
@@ -20,15 +21,17 @@ export type Admision =
   | { tipo: 'pasa'; id: number }
   | { tipo: 'frenada'; id: number; limite: Limite; vuelve: number; ahora: number };
 
-const huellaDe = (llave: string): Buffer => createHash('sha256').update(llave).digest();
-
-const rangoDelMes = (momento: number): [string, string] => {
-  const mes = diaDe(momento).slice(0, 7);
+const rangoDelMes = (dia: string): [string, string] => {
+  const mes = dia.slice(0, 7);
   return [`${mes}-01`, `${mes}-31`];
 };
 
 /** Todo lo que se guarda de las llaves. El reloj llega de afuera para poder probar el paso del tiempo. */
-export const almacenDeLlaves = (base: DatabaseSync, reloj: () => number = Date.now) => {
+export const almacenDeLlaves = (
+  base: DatabaseSync,
+  reloj: () => number = Date.now,
+  calendario: Calendario = calendarioDe('UTC'),
+) => {
   const buscar = base.prepare('SELECT id, por_minuto, por_mes FROM llaves WHERE huella = ? AND apagada IS NULL');
   const usadosEnElMes = base.prepare(
     'SELECT COALESCE(SUM(pasados), 0) AS total FROM uso WHERE llave_id = ? AND dia BETWEEN ? AND ?',
@@ -98,15 +101,17 @@ export const almacenDeLlaves = (base: DatabaseSync, reloj: () => number = Date.n
         const id = Number(fila.id);
         const porMinuto = Number(fila.por_minuto);
         const ahora = reloj();
+        const dia = calendario.diaDe(ahora);
         const n = Number(ultimo.get(id)?.n ?? 0);
         const marca = marcaDe.get(id, n - porMinuto + 1);
         const decision = decidir(ahora, {
           porMinuto,
           porMes: Number(fila.por_mes),
-          usadosEnElMes: Number(usadosEnElMes.get(id, ...rangoDelMes(ahora))?.total),
+          usadosEnElMes: Number(usadosEnElMes.get(id, ...rangoDelMes(dia))?.total),
+          mesSiguiente: calendario.inicioDelMesSiguiente(ahora),
           marca: marca ? Number(marca.momento) : null,
         });
-        contar.run(id, diaDe(ahora), decision.entra ? 1 : 0, decision.entra ? 0 : 1);
+        contar.run(id, dia, decision.entra ? 1 : 0, decision.entra ? 0 : 1);
         if (!decision.entra) return { tipo: 'frenada', id, limite: decision.limite, vuelve: decision.vuelve, ahora };
         anotar.run(id, n + 1, ahora);
         olvidar.run(id, n + 1 - porMinuto);
@@ -115,9 +120,8 @@ export const almacenDeLlaves = (base: DatabaseSync, reloj: () => number = Date.n
     },
 
     listar(): Resumen[] {
-      const ahora = reloj();
-      const hoy = diaDe(ahora);
-      return listar.all(hoy, hoy, ...rangoDelMes(ahora)).map((f) => ({
+      const hoy = calendario.diaDe(reloj());
+      return listar.all(hoy, hoy, ...rangoDelMes(hoy)).map((f) => ({
         id: Number(f.id),
         nombre: String(f.nombre),
         pista: String(f.pista),

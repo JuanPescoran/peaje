@@ -23,6 +23,7 @@ const montar = async (t: TestContext) => {
     crearPanel({
       llaves,
       clave: CLAVE,
+      zona: 'America/Lima',
       contadores: crearContadores(),
       comprobarBase: () => transaccion(base, () => undefined),
       registrar: (suceso) => registro.push(suceso),
@@ -62,6 +63,8 @@ describe('panel', () => {
     const mala = await enviar('/llaves', 'nombre=&porMinuto=0&porMes=x');
     assert.equal(mala.estado, 400);
     assert.equal(mala.cuerpo.toString().match(/<p>(El nombre|Por minuto|Por mes)/g)?.length, 3);
+    const casi = (await enviar('/llaves', 'nombre=Ana+Mar%C3%ADa&porMinuto=0&porMes=50')).cuerpo.toString();
+    assert.ok(casi.includes('value="Ana María"') && casi.includes('value="50"'), 'no pierde lo escrito');
     const rara = await enviar('/llaves', `nombre=${encodeURIComponent('<script>"x"</script>')}&porMinuto=1&porMes=1`);
     assert.ok(!rara.cuerpo.toString().includes('<script>'));
     assert.ok(rara.cuerpo.toString().includes('&lt;script&gt;'));

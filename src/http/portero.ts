@@ -63,7 +63,9 @@ export const crearPortero = (opciones: OpcionesDelPortero): Server => {
   const seguro = api.protocol === 'https:';
   const agente = seguro ? new AgenteSeguro({ keepAlive: true }) : new Agent({ keepAlive: true });
   const enviar = seguro ? pedirSeguro : request;
-  let enCurso = 0;
+  /** Una sola llave no ocupa más de la mitad de los puestos: así una API lenta no deja fuera a las demás. */
+  const maximoPorLlave = Math.ceil(opciones.maximoALaVez / 2);
+  const enCurso = new Map<string, number>();
 
   const reenviar = (
     req: IncomingMessage,
@@ -137,7 +139,8 @@ export const crearPortero = (opciones: OpcionesDelPortero): Server => {
     const llave = req.headers[CABECERA_LLAVE];
     if (typeof llave !== 'string' || !llave) return { rechazo: avisos.sinLlave };
     // Antes de admitir: quien recibe «intenta luego» no gasta cupo.
-    if (enCurso >= opciones.maximoALaVez) return { rechazo: avisos.intentaLuego };
+    const lleno = contadores.enCurso() >= opciones.maximoALaVez;
+    if (lleno || (enCurso.get(llave) ?? 0) >= maximoPorLlave) return { rechazo: avisos.intentaLuego };
 
     let admision: Admision;
     try {
@@ -170,8 +173,15 @@ export const crearPortero = (opciones: OpcionesDelPortero): Server => {
       rechazo(res);
       return;
     }
-    enCurso++;
-    res.on('close', () => enCurso--);
+    const llave = String(req.headers[CABECERA_LLAVE]);
+    contadores.entra();
+    enCurso.set(llave, (enCurso.get(llave) ?? 0) + 1);
+    res.on('close', () => {
+      contadores.sale();
+      const quedan = (enCurso.get(llave) ?? 1) - 1;
+      if (quedan > 0) enCurso.set(llave, quedan);
+      else enCurso.delete(llave);
+    });
     reenviar(req, res, numero, ruta);
   };
 

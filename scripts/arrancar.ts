@@ -1,7 +1,7 @@
 /** `npm start`: la API de mentira y dos Peajes que comparten la misma base. */
 import { type ChildProcess, spawn } from 'node:child_process';
 import { createServer } from 'node:net';
-import { API_DE_EJEMPLO, leerConfig } from '../src/config.ts';
+import { leerConfig } from '../src/config.ts';
 import { motivoDe } from '../src/registro.ts';
 
 const hijos: ChildProcess[] = [];
@@ -47,14 +47,17 @@ const esperarListo = async (host: string, puerto: number): Promise<void> => {
 };
 
 try {
+  const conEjemplo = !process.env.PEAJE_API;
+  const puertoDelEjemplo = Number(process.env.PEAJE_EJEMPLO_PUERTO || 4000);
+  // Los dos Peajes heredan esta dirección: así siguen a la API de mentira si cambia de puerto.
+  if (conEjemplo) process.env.PEAJE_API = `http://127.0.0.1:${puertoDelEjemplo}`;
   const config = leerConfig(process.env);
   const { host, puerto, puertoDelPanel: panel } = config;
   if (puerto >= 65_535 || panel >= 65_535)
     throw new Error('npm start usa también el puerto siguiente: elige uno menor que 65535.');
-  const conEjemplo = !process.env.PEAJE_API;
   for (const libre of [puerto, puerto + 1, panel, panel + 1]) await comprobarLibre(libre, host);
   if (conEjemplo) {
-    await comprobarLibre(Number(process.env.PEAJE_EJEMPLO_PUERTO || 4000), '127.0.0.1');
+    await comprobarLibre(puertoDelEjemplo, '127.0.0.1');
     // La API de mentira se queda en local aunque Peaje escuche en otra dirección.
     lanzar('ejemplo/api.ts', { PEAJE_HOST: '127.0.0.1' });
   }
@@ -68,7 +71,7 @@ try {
   const base = `http://${direccion(host)}`;
   console.log(`
   Panel:    ${base}:${panel}   (usuario: cualquiera · clave: ${origen})
-  Peajes:   ${base}:${puerto}  y  ${base}:${puerto + 1}   → ${process.env.PEAJE_API || API_DE_EJEMPLO}
+  Peajes:   ${base}:${puerto}  y  ${base}:${puerto + 1}   → ${config.api.origin}
 
   1. Crea una llave en el panel.
   2. curl -i -H "X-API-Key: TU_LLAVE" ${base}:${puerto}/hola
