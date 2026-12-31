@@ -10,6 +10,7 @@ h1{margin:0}h2{margin-top:2rem}
 form.nueva{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));align-items:end}
 label{display:grid;gap:.25rem}
 input,button,summary{font:inherit;padding:.5rem .75rem;border:1px solid var(--borde);border-radius:.4rem}
+input{width:100%}
 button,summary{cursor:pointer;background:var(--suave)}
 .aviso{border:2px solid;border-radius:.5rem;padding:0 1rem;margin:1rem 0;overflow-wrap:anywhere}
 code{font-size:1.05em;user-select:all}
