@@ -3,6 +3,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { describe, it, type TestContext } from 'node:test';
 import { abrirBase, rutaDeLaBase } from '../src/datos/base.ts';
 import { almacenDeLlaves } from '../src/datos/llaves.ts';
+import { segundosDeEspera } from '../src/reglas/cupo.ts';
 import { carpetaTemporal } from './apoyo.ts';
 
 const montar = (t: TestContext, desde = '2026-06-15T12:00:00Z') => {
@@ -117,5 +118,30 @@ describe('llaves guardadas', () => {
     assert.equal(base.prepare('PRAGMA user_version').get()?.user_version, 1);
     base.exec('PRAGMA user_version = 99');
     assert.throws(() => abrirBase(carpeta), /más nuevo/);
+  });
+});
+
+describe('si falla a mitad de la cuenta', () => {
+  it('no queda nada contado y la base sigue sirviendo', (t) => {
+    const { base, llaves, crear } = montar(t);
+    const llave = crear(5);
+    base.exec("CREATE TRIGGER rompe BEFORE INSERT ON ventana BEGIN SELECT RAISE(ABORT, 'roto'); END");
+    assert.throws(() => llaves.admitir(llave), /roto/);
+    assert.deepEqual(llaves.listar()[0]?.hoy, { pasados: 0, frenados: 0 });
+    base.exec('DROP TRIGGER rompe');
+    assert.equal(llaves.admitir(llave).tipo, 'pasa');
+  });
+});
+
+describe('reloj que se atrasa un poco', () => {
+  it('quien espera lo avisado entra', (t) => {
+    const { reloj, llaves, crear } = montar(t);
+    const llave = crear(1);
+    llaves.admitir(llave);
+    reloj.ahora -= 500; // Un ajuste de hora de medio segundo.
+    const freno = llaves.admitir(llave);
+    assert.ok(freno.tipo === 'frenada');
+    reloj.ahora += segundosDeEspera(freno.ahora, freno.vuelve) * 1000;
+    assert.equal(llaves.admitir(llave).tipo, 'pasa');
   });
 });

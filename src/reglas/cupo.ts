@@ -31,7 +31,7 @@ export const decidir = (ahora: number, consumo: Consumo): Decision => {
   }
   // Una marca a más de una ventana en el futuro solo sale de un reloj que se atrasó: no frena.
   if (consumo.marca !== null && Math.abs(ahora - consumo.marca) < VENTANA_MS) {
-    frenos.push({ limite: 'minuto', vuelve: Math.min(consumo.marca, ahora) + VENTANA_MS });
+    frenos.push({ limite: 'minuto', vuelve: consumo.marca + VENTANA_MS });
   }
   const [peor] = frenos.sort((a, b) => b.vuelve - a.vuelve);
   return peor ? { entra: false, ...peor } : { entra: true };

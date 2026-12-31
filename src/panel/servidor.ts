@@ -105,7 +105,8 @@ export const crearPanel = ({ llaves, clave, contadores, comprobarBase, registrar
 
   return createServer((req, res) => {
     atender(req, res).catch((error: unknown) => {
-      registrar({ nivel: 'error', intento: `panel: ${req.method} ${req.url}`, motivo: motivoDe(error) });
+      const ruta = (req.url ?? '').split('?', 1)[0];
+      registrar({ nivel: 'error', intento: `panel: ${req.method} ${ruta}`, motivo: motivoDe(error) });
       if (res.headersSent) res.destroy();
       else texto(res, 500, 'No se pudo completar. El motivo quedó en el registro.');
     });

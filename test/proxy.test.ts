@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createServer, type IncomingMessage, type RequestListener } from 'node:http';
+import { createServer, type IncomingMessage, type RequestListener, request } from 'node:http';
 import { connect } from 'node:net';
 import { describe, it, type TestContext } from 'node:test';
 import { gzipSync } from 'node:zlib';
@@ -19,7 +19,7 @@ const eco: RequestListener = (_, res) => res.end('ok');
 const montar = async (
   t: TestContext,
   api: RequestListener = eco,
-  ajustes: { esperaMs?: number; maximo?: number } = {},
+  ajustes: { esperaMs?: number; maximo?: number; sinLeer?: boolean } = {},
 ) => {
   const base = abrirBase(carpetaTemporal(t));
   t.after(() => base.close());
@@ -29,6 +29,8 @@ const montar = async (
   const atras = await escuchar(
     t,
     createServer((req, res) => {
+      // Con `sinLeer`, la API contesta sin esperar el cuerpo.
+      if (ajustes.sinLeer) return void api(req, res);
       let cuerpo = '';
       req.on('data', (trozo) => {
         cuerpo += trozo;
@@ -230,5 +232,134 @@ describe('cuando algo falla', () => {
     base.exec('DROP TABLE uso');
     assert.equal((await llamar(portero, { cabeceras: con })).estado, 503);
     assert.equal(recibidos.length, 0);
+  });
+});
+
+const dormir = (ms: number) => new Promise((seguir) => setTimeout(seguir, ms));
+
+const hasta = async (condicion: () => boolean) => {
+  for (let i = 0; i < 400 && !condicion(); i++) await dormir(5);
+  assert.ok(condicion(), 'no pasó en 2 s');
+};
+
+describe('la espera es para la API, no para quien llama', () => {
+  it('quien sube su cuerpo despacio no recibe 504', async (t) => {
+    const { portero, con } = await montar(t, eco, { esperaMs: 200 });
+    const estado = await new Promise<number | undefined>((listo, falla) => {
+      const pedido = request(
+        portero,
+        { method: 'POST', headers: { ...con, 'Content-Length': '6' }, agent: false },
+        (r) => {
+          r.resume();
+          listo(r.statusCode);
+        },
+      );
+      pedido.on('error', falla);
+      pedido.write('abc');
+      setTimeout(() => pedido.end('def'), 600);
+    });
+    assert.equal(estado, 200);
+  });
+
+  it('quien baja despacio recibe la respuesta entera', async (t) => {
+    const grande = Buffer.alloc(64 * 1024 * 1024, 1);
+    const { portero, con } = await montar(t, (_, res) => res.end(grande), { esperaMs: 200 });
+    const recibidos = await new Promise<number>((listo, falla) => {
+      const pedido = request(portero, { headers: con, agent: false }, (r) => {
+        let bytes = 0;
+        r.on('data', (trozo: Buffer) => {
+          bytes += trozo.length;
+        });
+        r.on('error', () => {}); // Si se corta, lo dice la cuenta de bytes.
+        r.on('close', () => listo(bytes));
+        r.pause();
+        setTimeout(() => r.resume(), 800);
+      });
+      pedido.on('error', falla);
+      pedido.end();
+    });
+    assert.equal(recibidos, grande.length);
+  });
+});
+
+describe('cuando la API contesta antes de leer el cuerpo', () => {
+  it('su respuesta llega, no un 502 de Peaje', async (t) => {
+    const { portero, con } = await montar(t, (_, res) => res.writeHead(413, { Connection: 'close' }).end('no'), {
+      sinLeer: true,
+    });
+    const r = await llamar(portero, { metodo: 'POST', cabeceras: con, cuerpo: Buffer.alloc(16 * 1024 * 1024) });
+    assert.equal(r.estado, 413);
+  });
+});
+
+describe('quien se va antes de la respuesta', () => {
+  it('no queda anotado como un 200', async (t) => {
+    const { portero, con, recibidos, registro } = await montar(t, () => {});
+    const pedido = request(portero, { headers: con, agent: false });
+    pedido.on('error', () => {});
+    pedido.end();
+    await hasta(() => recibidos.length === 1);
+    pedido.destroy();
+    await hasta(() => registro.some((s) => s.estado !== undefined));
+    assert.notEqual(registro.find((s) => s.estado !== undefined)?.estado, 200);
+  });
+
+  it('se cancela en la API y libera su puesto', async (t) => {
+    let cancelados = 0;
+    const { portero, con, recibidos } = await montar(
+      t,
+      (req, res) => {
+        if (req.url === '/colgado') res.on('close', () => cancelados++);
+        else res.end('ok');
+      },
+      { maximo: 1 },
+    );
+    const pedido = request(`${portero}/colgado`, { headers: con, agent: false });
+    pedido.on('error', () => {});
+    pedido.end();
+    await hasta(() => recibidos.length === 1);
+    pedido.destroy();
+    await hasta(() => cancelados === 1);
+    assert.equal((await llamar(portero, { cabeceras: con })).estado, 200);
+  });
+});
+
+describe('otros bordes del proxy', () => {
+  it('no devuelve las cabeceras de un solo tramo que manda la API', async (t) => {
+    const { portero, con } = await montar(t, (_, res) => {
+      res.writeHead(200, {
+        Connection: 'x-interna',
+        'X-Interna': '1',
+        'Proxy-Authenticate': 'Basic',
+        'X-Publica': '1',
+      });
+      res.end('ok');
+    });
+    const r = await llamar(portero, { cabeceras: con });
+    assert.equal(r.cabeceras['x-interna'], undefined);
+    assert.equal(r.cabeceras['proxy-authenticate'], undefined);
+    assert.equal(r.cabeceras['x-publica'], '1');
+  });
+
+  it('conserva un X-Request-Id razonable y cambia el que no lo es', async (t) => {
+    const { portero, con, recibidos } = await montar(t);
+    await llamar(portero, { cabeceras: { ...con, 'X-Request-Id': 'abc-123' } });
+    await llamar(portero, { cabeceras: { ...con, 'X-Request-Id': 'con espacios' } });
+    assert.equal(recibidos[0]?.req.headers['x-request-id'], 'abc-123');
+    assert.match(String(recibidos[1]?.req.headers['x-request-id']), /^[\w-]{36}$/);
+  });
+
+  it('si la API corta a media respuesta, quien llama no la recibe como completa', async (t) => {
+    const { portero, con } = await montar(t, (_, res) => {
+      res.write('mitad', () => res.socket?.destroy());
+    });
+    await assert.rejects(llamar(portero, { cabeceras: con }));
+  });
+
+  it('502 si la API manda un estado que no se puede reenviar', async (t) => {
+    const { portero, con } = await montar(t, (req) => {
+      req.socket.end('HTTP/1.1 099 Raro\r\nContent-Length: 0\r\n\r\n');
+    });
+    assert.equal((await llamar(portero, { cabeceras: con })).estado, 502);
   });
 });

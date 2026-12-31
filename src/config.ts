@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -38,7 +38,8 @@ const direccionDeLaApi = (texto: string): URL => {
 export const claveGuardada = (carpeta: string): string => {
   const ruta = join(carpeta, 'panel.clave');
   mkdirSync(carpeta, { recursive: true, mode: 0o700 });
-  const borrador = `${ruta}.${process.pid}`;
+  // No basta el número de proceso: en Docker, cada Peaje es el proceso 1.
+  const borrador = `${ruta}.${randomUUID()}`;
   writeFileSync(borrador, randomBytes(18).toString('base64url'), { mode: 0o600 });
   try {
     linkSync(borrador, ruta); // Falla si ya existe: gana el primero.

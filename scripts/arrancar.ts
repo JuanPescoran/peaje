@@ -1,5 +1,6 @@
 /** `npm start`: la API de mentira y dos Peajes que comparten la misma base. */
 import { type ChildProcess, spawn } from 'node:child_process';
+import { createServer } from 'node:net';
 import { API_DE_EJEMPLO, leerConfig } from '../src/config.ts';
 import { motivoDe } from '../src/registro.ts';
 
@@ -19,9 +20,23 @@ const lanzar = (archivo: string, variables: Record<string, string> = {}) => {
   hijos.push(hijo);
 };
 
-const esperarListo = async (puerto: number): Promise<void> => {
+/** Falla antes de prender nada si otro programa (u otro `npm start`) ya usa el puerto. */
+const comprobarLibre = (puerto: number, host: string) =>
+  new Promise<void>((listo, falla) => {
+    const prueba = createServer();
+    prueba.once('error', (error) => falla(new Error(`No pude usar el puerto ${puerto}: ${error.message}`)));
+    prueba.listen(puerto, host, () => prueba.close(() => listo()));
+  });
+
+/** La dirección con la que esta misma computadora llega a un Peaje que escucha en `host`. */
+const direccion = (host: string): string => {
+  if (host === '0.0.0.0' || host === '::') return '127.0.0.1';
+  return host.includes(':') ? `[${host}]` : host;
+};
+
+const esperarListo = async (host: string, puerto: number): Promise<void> => {
   for (let intento = 0; intento < 100 && !saliendo; intento++) {
-    const listo = await fetch(`http://127.0.0.1:${puerto}/salud`).then(
+    const listo = await fetch(`http://${direccion(host)}:${puerto}/salud`).then(
       (r) => r.ok,
       () => false,
     );
@@ -33,21 +48,30 @@ const esperarListo = async (puerto: number): Promise<void> => {
 
 try {
   const config = leerConfig(process.env);
-  const { puerto, puertoDelPanel: panel } = config;
-  if (!process.env.PEAJE_API) lanzar('ejemplo/api.ts');
+  const { host, puerto, puertoDelPanel: panel } = config;
+  if (puerto >= 65_535 || panel >= 65_535)
+    throw new Error('npm start usa también el puerto siguiente: elige uno menor que 65535.');
+  const conEjemplo = !process.env.PEAJE_API;
+  for (const libre of [puerto, puerto + 1, panel, panel + 1]) await comprobarLibre(libre, host);
+  if (conEjemplo) {
+    await comprobarLibre(Number(process.env.PEAJE_EJEMPLO_PUERTO || 4000), '127.0.0.1');
+    // La API de mentira se queda en local aunque Peaje escuche en otra dirección.
+    lanzar('ejemplo/api.ts', { PEAJE_HOST: '127.0.0.1' });
+  }
   lanzar('src/main.ts');
   lanzar('src/main.ts', { PEAJE_PUERTO: String(puerto + 1), PEAJE_PUERTO_PANEL: String(panel + 1) });
   process.once('SIGINT', () => salir(0));
   process.once('SIGTERM', () => salir(0));
-  await esperarListo(panel);
-  await esperarListo(panel + 1);
+  await esperarListo(host, panel);
+  await esperarListo(host, panel + 1);
   const origen = process.env.PEAJE_CLAVE_PANEL ? 'la de PEAJE_CLAVE_PANEL' : config.clave;
+  const base = `http://${direccion(host)}`;
   console.log(`
-  Panel:    http://127.0.0.1:${panel}   (usuario: cualquiera · clave: ${origen})
-  Peajes:   http://127.0.0.1:${puerto}  y  http://127.0.0.1:${puerto + 1}   → ${process.env.PEAJE_API || API_DE_EJEMPLO}
+  Panel:    ${base}:${panel}   (usuario: cualquiera · clave: ${origen})
+  Peajes:   ${base}:${puerto}  y  ${base}:${puerto + 1}   → ${process.env.PEAJE_API || API_DE_EJEMPLO}
 
   1. Crea una llave en el panel.
-  2. curl -i -H "X-API-Key: TU_LLAVE" http://127.0.0.1:${puerto}/hola
+  2. curl -i -H "X-API-Key: TU_LLAVE" ${base}:${puerto}/hola
 `);
 } catch (error) {
   console.error(motivoDe(error));

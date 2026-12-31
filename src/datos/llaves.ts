@@ -74,6 +74,15 @@ export const almacenDeLlaves = (base: DatabaseSync, reloj: () => number = Date.n
       return changes ? llave : null;
     },
 
+    /** Para `/salud`: toma el candado de escritura y mira las tablas que hacen falta para contar. */
+    comprobar(): void {
+      transaccion(base, () => {
+        base
+          .prepare('SELECT EXISTS (SELECT 1 FROM llaves), EXISTS (SELECT 1 FROM uso), EXISTS (SELECT 1 FROM ventana)')
+          .get();
+      });
+    },
+
     apagar(id: number): boolean {
       return duradera(() => apagar.run(reloj(), id).changes) > 0;
     },

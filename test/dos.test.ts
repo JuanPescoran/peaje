@@ -3,6 +3,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { type AddressInfo, createServer as servidorVacio } from 'node:net';
 import { it, type TestContext } from 'node:test';
+import { abrirBase } from '../src/datos/base.ts';
 import { carpetaTemporal, escuchar, llamar } from './apoyo.ts';
 
 const puertoLibre = (): Promise<number> =>
@@ -74,4 +75,13 @@ it('dos Peajes a la vez comparten un solo límite, y apagar en uno vale en el ot
   const salida = new Promise((listo) => dos.hijo.once('exit', listo));
   dos.hijo.kill('SIGTERM');
   assert.equal(await salida, 0);
+});
+
+it('/salud no dice «bien» si el Peaje no puede contar', { timeout: 30_000 }, async (t) => {
+  const datos = carpetaTemporal(t);
+  const { panel } = await prenderPeaje(t, datos, 'http://127.0.0.1:9');
+  const base = abrirBase(datos);
+  base.exec('DROP TABLE uso'); // Con esto, todo pedido con llave recibe 503.
+  base.close();
+  assert.equal((await llamar(`${panel}/salud`)).estado, 503);
 });

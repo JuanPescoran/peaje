@@ -1,6 +1,6 @@
 # Sustento
 
-Qué se aplicó, dónde, y la frase de la guía que lo sostiene. Se comprueba con el script `sustento.py` de la skill, que abre cada enlace y busca la frase.
+Qué se aplicó, dónde, y la frase de la guía que lo sostiene. Cada frase se buscó en la página de su enlace; «decisión propia» marca lo que no sale de una guía.
 
 ## Límite y proxy
 
@@ -47,3 +47,5 @@ Qué se aplicó, dónde, y la frase de la guía que lo sostiene. Se comprueba co
 | La pantalla se revisa con axe en el navegador                                        | `e2e/panel.spec.ts`        | [Playwright](https://playwright.dev/docs/accessibility-testing)            | «test your application for many types of accessibility issues» |
 | Ajustes por variables de entorno                                                     | `src/config.ts`            | [12factor](https://12factor.net/config)                                    | «The twelve-factor app stores config in environment variables» |
 | La medición de carga no está en el CI: en un equipo compartido falla por la latencia | `scripts/medir.ts`         | decisión propia                                                            |                                                                |
+| Plazo para la API que no corre mientras se espera a quien llama                      | `src/http/conexion.ts`     | decisión propia                                                            |                                                                |
+| Se lee la respuesta de una API que cierra sin leer el cuerpo                         | `src/http/conexion.ts`     | decisión propia                                                            |                                                                |

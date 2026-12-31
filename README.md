@@ -96,6 +96,17 @@ rm -f datos/peaje.db-wal datos/peaje.db-shm
 cp datos/respaldos/EL_QUE_QUIERAS.db datos/peaje.db
 ```
 
+Con Docker los datos están en un volumen, así que los mismos pasos van dentro del contenedor:
+
+```sh
+docker compose exec peaje1 node scripts/respaldar.ts
+docker compose stop peaje1 peaje2
+docker compose run --rm peaje1 sh -c 'rm -f /datos/peaje.db-wal /datos/peaje.db-shm && cp /datos/respaldos/EL_QUE_QUIERAS.db /datos/peaje.db'
+docker compose start peaje1 peaje2
+```
+
+Ese respaldo queda en el mismo volumen: sácalo con `docker compose cp peaje1:/datos/respaldos .`. `docker compose down -v` borra el volumen.
+
 ## Cómo está hecho
 
 ```
@@ -124,7 +135,8 @@ npm run measure                           # carga contra las metas
 - Es para **una** computadora: la base es un archivo y no se comparte por red.
 - No da HTTPS. Para exponerlo fuera, ponle delante algo que lo dé.
 - No reenvía WebSocket.
-- No se editan límites ni se vuelve a prender una llave: se crea otra.
-- **La meta de latencia no se cumplió** en la máquina de desarrollo (2 núcleos compartidos con el generador de carga): ver [lo medido](docs/DECISIONES.md#lo-medido).
+- No se editan límites ni se vuelve a prender una llave: se crea otra, con otro nombre (el de la apagada sigue en la lista).
+- No corta a quien deja de leer su respuesta: ocupa uno de los puestos a la vez hasta que se va.
+- La meta de latencia no salió en todas las corridas: ver [lo medido](docs/DECISIONES.md#lo-medido).
 
 Licencia [MIT](LICENSE).

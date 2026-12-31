@@ -1,6 +1,6 @@
 import type { Server } from 'node:http';
 import { leerConfig } from './config.ts';
-import { abrirBase, transaccion } from './datos/base.ts';
+import { abrirBase } from './datos/base.ts';
 import { almacenDeLlaves } from './datos/llaves.ts';
 import { crearContadores } from './http/contadores.ts';
 import { crearPortero } from './http/portero.ts';
@@ -26,8 +26,7 @@ const arrancar = async () => {
     contadores,
     registrar,
     clave: config.clave,
-    // Tomar y soltar el candado de escritura: si esto funciona, se puede contar.
-    comprobarBase: () => transaccion(base, () => undefined),
+    comprobarBase: llaves.comprobar,
   });
   await escuchar(portero, config.puerto, config.host, 'PEAJE_PUERTO');
   await escuchar(panel, config.puertoDelPanel, config.host, 'PEAJE_PUERTO_PANEL');

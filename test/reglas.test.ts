@@ -39,8 +39,13 @@ describe('decidir', () => {
 
   it('no deja a nadie esperando horas si el reloj se atrasa', () => {
     assert.deepEqual(decidir(mediodia, { ...libre, marca: mediodia + 3_600_000 }), { entra: true });
-    const poco = decidir(mediodia, { ...libre, marca: mediodia + 500 });
-    assert.equal(poco.entra === false && poco.vuelve - mediodia, VENTANA_MS);
+    // Con un atraso corto se espera un poco más de 60 s: lo avisado tiene que alcanzar.
+    const marca = mediodia + 500;
+    assert.deepEqual(decidir(mediodia, { ...libre, marca }), {
+      entra: false,
+      limite: 'minuto',
+      vuelve: marca + 60_000,
+    });
   });
 
   it('con miles de llegadas al azar: nunca más que el límite en 60 s, y quien espera lo avisado entra', () => {

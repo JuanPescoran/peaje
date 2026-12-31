@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { describe, it, type TestContext } from 'node:test';
-import { leerConfig } from '../src/config.ts';
+import { claveGuardada, leerConfig } from '../src/config.ts';
 import { abrirBase, transaccion } from '../src/datos/base.ts';
 import { almacenDeLlaves } from '../src/datos/llaves.ts';
 import { crearContadores } from '../src/http/contadores.ts';
@@ -15,6 +17,7 @@ const montar = async (t: TestContext) => {
   const base = abrirBase(carpetaTemporal(t));
   t.after(() => base.close());
   const llaves = almacenDeLlaves(base);
+  const registro: Record<string, unknown>[] = [];
   const url = await escuchar(
     t,
     crearPanel({
@@ -22,12 +25,12 @@ const montar = async (t: TestContext) => {
       clave: CLAVE,
       contadores: crearContadores(),
       comprobarBase: () => transaccion(base, () => undefined),
-      registrar: () => {},
+      registrar: (suceso) => registro.push(suceso),
     }),
   );
   const enviar = (ruta: string, cuerpo = '', cabeceras: Record<string, string> = formulario) =>
     llamar(url + ruta, { metodo: 'POST', cabeceras, cuerpo });
-  return { url, llaves, enviar, base };
+  return { url, llaves, enviar, base, registro };
 };
 
 describe('panel', () => {
@@ -118,5 +121,74 @@ describe('configuración', () => {
     const primera = leerConfig(env).clave;
     assert.equal(primera.length, 24);
     assert.equal(leerConfig(env).clave, primera);
+  });
+});
+
+describe('panel cuando la base está dañada', () => {
+  it('responde 500 sin mostrar el motivo, y lo anota', async (t) => {
+    const { url, base, registro } = await montar(t);
+    base.exec('DROP TABLE uso');
+    const r = await llamar(url, { cabeceras: autorizado });
+    assert.equal(r.estado, 500);
+    assert.doesNotMatch(r.cuerpo.toString(), /uso|SQL/);
+    assert.ok(registro.some((s) => s.nivel === 'error' && s.motivo));
+  });
+
+  it('el registro de la falla no lleva los parámetros de la URL', async (t) => {
+    const { url, base, registro } = await montar(t);
+    base.exec('DROP TABLE uso');
+    await llamar(`${url}/?token=secreto`, { cabeceras: autorizado });
+    assert.ok(registro.length > 0);
+    assert.doesNotMatch(JSON.stringify(registro), /secreto/);
+  });
+});
+
+describe('cabeceras del panel', () => {
+  it('prohíbe guardar, enmarcar y adivinar el tipo', async (t) => {
+    const { url } = await montar(t);
+    const { cabeceras } = await llamar(url, { cabeceras: autorizado });
+    assert.equal(cabeceras['cache-control'], 'no-store');
+    assert.equal(cabeceras['x-content-type-options'], 'nosniff');
+    assert.match(String(cabeceras['content-security-policy']), /default-src 'none'.*frame-ancestors 'none'/);
+  });
+});
+
+describe('más de la configuración', () => {
+  it('rechaza números fuera de rango y direcciones con usuario', (t) => {
+    const datos = carpetaTemporal(t);
+    const malas: [string, string][] = [
+      ['PEAJE_PUERTO', '0'],
+      ['PEAJE_PUERTO', '65536'],
+      ['PEAJE_PUERTO_PANEL', '1.5'],
+      ['PEAJE_ESPERA_MS', '600001'],
+      ['PEAJE_MAXIMO_A_LA_VEZ', '10001'],
+      ['PEAJE_API', 'http://yo:clave@x'],
+    ];
+    for (const [nombre, valor] of malas) {
+      assert.throws(() => leerConfig({ PEAJE_DATOS: datos, [nombre]: valor }), new RegExp(nombre), valor);
+    }
+  });
+
+  it('en Docker los dos Peajes son el proceso 1: aun así arrancan a la vez con la misma clave', (t) => {
+    const carpeta = carpetaTemporal(t);
+    const enlazar = fs.linkSync;
+    let otra: string | undefined;
+    let primero = true;
+    // Mete al segundo Peaje (mismo PID) justo antes de que el primero enlace su borrador.
+    // Si la clave deja de crearse con `linkSync`, hay que mover este punto de cruce.
+    const simulado = t.mock.method(fs, 'linkSync', (desde: fs.PathLike, hacia: fs.PathLike) => {
+      if (primero) {
+        primero = false;
+        otra = claveGuardada(carpeta);
+      }
+      enlazar(desde, hacia);
+    });
+    syncBuiltinESMExports();
+    t.after(() => {
+      simulado.mock.restore();
+      syncBuiltinESMExports();
+    });
+    const clave = claveGuardada(carpeta);
+    assert.equal(clave, otra);
   });
 });

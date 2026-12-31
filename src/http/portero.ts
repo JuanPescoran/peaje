@@ -6,6 +6,7 @@ import type { Admision, Llaves } from '../datos/llaves.ts';
 import { motivoDe, type Registrar } from '../registro.ts';
 import { avisos, CABECERA_LLAVE } from './avisos.ts';
 import { deExtremoAExtremo } from './cabeceras.ts';
+import { leerAunqueFalleAlEscribir, limitarSilencioDeLaApi } from './conexion.ts';
 import type { Contadores } from './contadores.ts';
 
 export interface OpcionesDelPortero {
@@ -66,13 +67,15 @@ export const crearPortero = (opciones: OpcionesDelPortero): Server => {
       }
     };
     let tardo = false;
-    haciaLaApi.setTimeout(opciones.esperaMs, () => {
+    haciaLaApi.on('socket', leerAunqueFalleAlEscribir);
+    limitarSilencioDeLaApi(haciaLaApi, req, res, opciones.esperaMs, () => {
       tardo = true;
       haciaLaApi.destroy(new Error(`sin actividad en ${opciones.esperaMs} ms`));
     });
     haciaLaApi.on('error', (error) => {
-      // Si fue quien llamaba quien se fue, no es una falla de la API.
-      if (!res.destroyed) fallar(motivoDe(error), tardo ? avisos.apiTardo : avisos.apiSinRespuesta);
+      // Si fue quien llamaba quien se fue, no es una falla de la API. Si la respuesta ya empezó, `pipeline` la cierra.
+      if (!res.destroyed && !(res.headersSent && !tardo))
+        fallar(motivoDe(error), tardo ? avisos.apiTardo : avisos.apiSinRespuesta);
     });
     haciaLaApi.on('response', (deLaApi) => {
       res.sendDate = false;
@@ -125,8 +128,11 @@ export const crearPortero = (opciones: OpcionesDelPortero): Server => {
     const { llaveId, rechazo } = revisar(req, numero);
     res.on('close', () => {
       const ms = Math.round((performance.now() - inicio) * 10) / 10;
-      contadores.anotar(res.statusCode, ms);
-      registrar({ nivel: 'info', numero, llave: llaveId, metodo: req.method, ruta, estado: res.statusCode, ms });
+      // 499: quien llamaba se fue antes de que hubiera respuesta.
+      const estado = res.headersSent ? res.statusCode : 499;
+      const cortado = res.writableFinished ? undefined : true;
+      contadores.anotar(estado, ms);
+      registrar({ nivel: 'info', numero, llave: llaveId, metodo: req.method, ruta, estado, cortado, ms });
     });
     if (rechazo) {
       res.setHeader('X-Request-Id', numero);
