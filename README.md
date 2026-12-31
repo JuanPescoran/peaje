@@ -2,6 +2,8 @@
 
 Un portero delante de tu API: le das a cada persona o programa una llave con su límite, y el que se pasa espera.
 
+Sirve cuando compartes una API y uno solo puede gastársela a todos. Lo difícil fueron dos cosas: que dos Peajes prendidos a la vez nunca dejen pasar uno de más, y que la respuesta llegue igual aunque quien llama suba lento, baje lento o la API corte la conexión.
+
 > **In short (English):** Peaje is a small rate-limiting reverse proxy. Each API key has a per-minute (exact sliding window) and per-month quota. Several instances on the same machine share one limit through SQLite transactions. Over-limit requests get `429` with `Retry-After`; keys can be revoked instantly; a web panel shows usage. Node 24 + TypeScript, no runtime dependencies. Run it with `npm start`.
 
 ![Panel de Peaje con tres llaves, su uso de hoy y del mes](docs/panel.png)
@@ -46,7 +48,7 @@ Si un puerto está ocupado: `PUERTO_1=28080 PUERTO_2=28081 PANEL_1=29090 PANEL_2
 
 ## Qué hace
 
-- **Dos límites por llave.** Por minuto: en ningún tramo de 60 segundos pasan más. Por mes: mes de calendario en UTC.
+- **Dos límites por llave.** Por minuto: en ningún tramo de 60 segundos pasan más. Por mes: mes de calendario en tu zona horaria.
 - **No toca la respuesta.** Estado, cabeceras y bytes de tu API llegan iguales (las cabeceras propias de cada conexión, como `Connection`, no se reenvían).
 - **Un solo límite entre varios Peajes** de la misma computadora: cada decisión se toma y se anota en una transacción de SQLite.
 - **Apagar una llave** vale en el siguiente pedido, en todos los Peajes. Los pedidos que ya estaban en curso terminan.
@@ -78,10 +80,11 @@ PEAJE_API=http://127.0.0.1:3000 npm start
 | `PEAJE_DATOS`           | `datos`                 | Carpeta de la base y de la clave del panel                                |
 | `PEAJE_CLAVE_PANEL`     | se genera               | Clave del panel, de 12 caracteres o más                                   |
 | `PEAJE_ESPERA_MS`       | `30000`                 | Cuánto puede estar callada tu API antes del 504                           |
-| `PEAJE_MAXIMO_A_LA_VEZ` | `500`                   | Pedidos en curso por Peaje antes del 503                                  |
-| `PEAJE_EJEMPLO_PUERTO`  | `4000`                  | Puerto de la API de mentira (si lo cambias, cambia también `PEAJE_API`)   |
+| `PEAJE_MAXIMO_A_LA_VEZ` | `500`                   | Pedidos en curso por Peaje antes del 503; una llave ocupa hasta la mitad  |
+| `PEAJE_EJEMPLO_PUERTO`  | `4000`                  | Puerto de la API de mentira                                               |
+| `PEAJE_ZONA`            | la de tu computadora    | Cuándo empiezan el día y el mes; igual en todos los Peajes                |
 
-Un solo Peaje: `node src/main.ts`. `GET /salud` en el puerto del panel dice si puede contar y cuántos pedidos, errores y demora lleva.
+Un solo Peaje: `node src/main.ts`. `GET /salud` en el puerto del panel dice si puede contar, y cuántos pedidos, errores, demora y pedidos en curso lleva.
 
 ## Respaldar y recuperar
 
@@ -136,7 +139,7 @@ npm run measure                           # carga contra las metas
 
 - Es para **una** computadora: la base es un archivo y no se comparte por red.
 - No da HTTPS. Para exponerlo fuera, ponle delante algo que lo dé.
-- No reenvía WebSocket.
+- No reenvía WebSocket ni los trailers de una respuesta.
 - No se editan límites ni se vuelve a prender una llave: se crea otra, con otro nombre (el de la apagada sigue en la lista).
 - Cada 429 también se anota en la base: una llave que insiste a toda velocidad, ya frenada, consume CPU y escrituras y hace más lentas a las demás.
 - Si tu API cierra una conexión justo cuando se iba a reutilizar, los pedidos repetibles sin cuerpo se reintentan; un `POST` recibe 502 y gasta cupo.
