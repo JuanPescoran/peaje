@@ -1,0 +1,91 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Peaje",
+    "version": "1.0.0",
+    "description": "Cualquier método y ruta se reenvían a la API de atrás. Aquí están las respuestas que escribe Peaje. /salud vive en el puerto del panel."
+  },
+  "servers": [{ "url": "http://127.0.0.1:8080" }],
+  "security": [{ "llave": [] }],
+  "paths": {
+    "/{ruta}": {
+      "parameters": [{ "name": "ruta", "in": "path", "required": true, "schema": { "type": "string" } }],
+      "get": {
+        "summary": "Pasar un pedido a la API (igual para los demás métodos)",
+        "responses": {
+          "400": { "$ref": "#/components/responses/Aviso" },
+          "401": { "$ref": "#/components/responses/Aviso" },
+          "429": {
+            "description": "Pasó su límite",
+            "headers": { "Retry-After": { "required": true, "schema": { "type": "integer", "minimum": 1 } } },
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Freno" } } }
+          },
+          "501": { "$ref": "#/components/responses/Aviso" },
+          "502": { "$ref": "#/components/responses/Aviso" },
+          "503": { "$ref": "#/components/responses/Aviso" },
+          "504": { "$ref": "#/components/responses/Aviso" },
+          "default": { "description": "Lo que contestó la API de atrás, sin cambios" }
+        }
+      }
+    },
+    "/salud": {
+      "servers": [{ "url": "http://127.0.0.1:9090" }],
+      "get": {
+        "summary": "Si este Peaje puede contar pedidos",
+        "security": [],
+        "responses": {
+          "200": { "$ref": "#/components/responses/Salud" },
+          "503": { "$ref": "#/components/responses/Salud" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": { "llave": { "type": "apiKey", "in": "header", "name": "X-API-Key" } },
+    "responses": {
+      "Aviso": {
+        "description": "Aviso de Peaje",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Aviso" } } }
+      },
+      "Salud": {
+        "description": "Estado y contadores de este proceso",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Salud" } } }
+      }
+    },
+    "schemas": {
+      "Aviso": {
+        "type": "object",
+        "required": ["type", "title", "status", "detail"],
+        "properties": {
+          "type": { "type": "string" },
+          "title": { "type": "string" },
+          "status": { "type": "integer" },
+          "detail": { "type": "string" }
+        }
+      },
+      "Freno": {
+        "type": "object",
+        "required": ["type", "title", "status", "detail", "limite", "puede_volver"],
+        "properties": {
+          "type": { "type": "string" },
+          "title": { "type": "string" },
+          "status": { "type": "integer" },
+          "detail": { "type": "string" },
+          "limite": { "type": "string", "enum": ["minuto", "mes"] },
+          "puede_volver": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Salud": {
+        "type": "object",
+        "required": ["estado", "pedidos", "errores", "demora_media_ms", "demora_maxima_ms"],
+        "properties": {
+          "estado": { "type": "string", "enum": ["bien", "mal"] },
+          "pedidos": { "type": "integer" },
+          "errores": { "type": "integer" },
+          "demora_media_ms": { "type": "number" },
+          "demora_maxima_ms": { "type": "number" }
+        }
+      }
+    }
+  }
+}
