@@ -137,6 +137,6 @@ npm run measure                           # carga contra las metas
 - No reenvía WebSocket.
 - No se editan límites ni se vuelve a prender una llave: se crea otra, con otro nombre (el de la apagada sigue en la lista).
 - No corta a quien deja de leer su respuesta: ocupa uno de los puestos a la vez hasta que se va.
-- La meta de latencia no salió en todas las corridas: ver [lo medido](docs/DECISIONES.md#lo-medido).
+- La latencia que agrega es de pocos milisegundos con la máquina quieta, pero con la máquina cargada pasó de la meta: ver [lo medido](docs/DECISIONES.md#lo-medido).
 
 Licencia [MIT](LICENSE).

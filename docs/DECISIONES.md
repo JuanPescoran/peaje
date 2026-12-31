@@ -1,6 +1,6 @@
 # Decisiones
 
-Escritas antes del código. Los números son metas; lo medido está en el README.
+Escritas antes del código. Los números son metas; lo que salió está al final, en «Lo medido».
 
 ## Metas
 
@@ -50,4 +50,16 @@ No se guardan direcciones IP, cuerpos ni parámetros de la URL.
 
 El código: `git revert` del commit. Los datos: con Peaje apagado, se reemplaza `datos/peaje.db` por un respaldo hecho con `npm run backup` (ver README). La prueba `test/respaldo.test.ts` lo ensaya.
 
-## No aplica
+## Lo medido
+
+31 de diciembre de 2026, en una máquina virtual Linux de 2 núcleos que además corre el generador de carga y la API de mentira. `npm run measure`, 1000 llaves con un mes de uso, 50 a la vez:
+
+| Meta                                                 | Con la máquina quieta (dos corridas) | Con otros programas cargándola                           |
+| ---------------------------------------------------- | ------------------------------------ | -------------------------------------------------------- |
+| Peaje suma al p99 ≤ 20 ms, a 500 pedidos por segundo | 1,0 y 2,1 ms                         | 82 ms y, en otra prueba, unos 40 a 55 ms: **no cumplió** |
+| ≥ 500 pedidos por segundo                            | 2047 y 2139                          | 770                                                      |
+| Panel ≤ 1 s                                          | 0,05 y 0,03 s                        | 0,12 s                                                   |
+
+La latencia depende de que haya núcleo libre. Con los pedidos saliendo sin pausa (saturado), Peaje suma 55 a 73 ms al p99: ahí casi todo es cola. Por eso la medición no está en el CI, donde la máquina es compartida.
+
+Guardar más no vuelve más lento admitir: 1000 admisiones tardan lo mismo con 1000 que con 20 000 en la ventana (`node scripts/medir.ts admitir <n>`).
