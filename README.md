@@ -105,6 +105,8 @@ docker compose run --rm peaje1 sh -c 'rm -f /datos/peaje.db-wal /datos/peaje.db-
 docker compose start peaje1 peaje2
 ```
 
+Al restaurar se vuelve al estado de la copia: **apaga otra vez las llaves que hayas apagado después** de hacerla.
+
 Ese respaldo queda en el mismo volumen: sácalo con `docker compose cp peaje1:/datos/respaldos .`. `docker compose down -v` borra el volumen.
 
 ## Cómo está hecho
@@ -136,6 +138,8 @@ npm run measure                           # carga contra las metas
 - No da HTTPS. Para exponerlo fuera, ponle delante algo que lo dé.
 - No reenvía WebSocket.
 - No se editan límites ni se vuelve a prender una llave: se crea otra, con otro nombre (el de la apagada sigue en la lista).
+- Cada 429 también se anota en la base: una llave que insiste a toda velocidad, ya frenada, consume CPU y escrituras y hace más lentas a las demás.
+- Si tu API cierra una conexión justo cuando se iba a reutilizar, los pedidos repetibles sin cuerpo se reintentan; un `POST` recibe 502 y gasta cupo.
 - No corta a quien deja de leer su respuesta: ocupa uno de los puestos a la vez hasta que se va.
 - La latencia que agrega es de pocos milisegundos con la máquina quieta, pero con la máquina cargada pasó de la meta: ver [lo medido](docs/DECISIONES.md#lo-medido).
 

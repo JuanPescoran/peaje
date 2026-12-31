@@ -1,5 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { Agent, createServer, type IncomingMessage, request, type Server, type ServerResponse } from 'node:http';
+import {
+  Agent,
+  type ClientRequest,
+  createServer,
+  type IncomingMessage,
+  request,
+  type Server,
+  type ServerResponse,
+} from 'node:http';
 import { Agent as AgenteSeguro, request as pedirSeguro } from 'node:https';
 import { pipeline } from 'node:stream';
 import type { Admision, Llaves } from '../datos/llaves.ts';
@@ -23,6 +31,7 @@ interface Revision {
   rechazo?: (res: ServerResponse) => void;
 }
 
+const IDEMPOTENTES = new Set(['GET', 'HEAD', 'OPTIONS', 'TRACE', 'PUT', 'DELETE']);
 const NUMERO_DE_PEDIDO = /^[\w.-]{1,64}$/;
 
 const numeroDe = (req: IncomingMessage): string => {
@@ -40,6 +49,15 @@ const cabecerasHaciaLaApi = (req: IncomingMessage, api: URL, numero: string): st
   return cabeceras;
 };
 
+const sinCuerpo = (req: IncomingMessage): boolean =>
+  !req.headers['transfer-encoding'] && !Number(req.headers['content-length']);
+
+/** RFC 9110 §9.2.2: solo lo idempotente se repite solo. Con cuerpo no, porque ya se consumió. */
+const sePuedeRepetir = (req: IncomingMessage): boolean => IDEMPOTENTES.has(req.method ?? '') && sinCuerpo(req);
+
+const cerroAlReutilizar = (pedido: ClientRequest, error: NodeJS.ErrnoException): boolean =>
+  pedido.reusedSocket && error.code === 'ECONNRESET';
+
 export const crearPortero = (opciones: OpcionesDelPortero): Server => {
   const { llaves, api, registrar, contadores } = opciones;
   const seguro = api.protocol === 'https:';
@@ -47,9 +65,16 @@ export const crearPortero = (opciones: OpcionesDelPortero): Server => {
   const enviar = seguro ? pedirSeguro : request;
   let enCurso = 0;
 
-  const reenviar = (req: IncomingMessage, res: ServerResponse, numero: string, ruta: string): void => {
+  const reenviar = (
+    req: IncomingMessage,
+    res: ServerResponse,
+    numero: string,
+    ruta: string,
+    repetido = false,
+  ): void => {
     const haciaLaApi = enviar({
-      agent: agente,
+      // El segundo intento va por una conexión nueva.
+      agent: repetido ? false : agente,
       hostname: api.hostname.replace(/^\[|\]$/g, ''),
       port: api.port,
       method: req.method,
@@ -73,6 +98,10 @@ export const crearPortero = (opciones: OpcionesDelPortero): Server => {
       haciaLaApi.destroy(new Error(`sin actividad en ${opciones.esperaMs} ms`));
     });
     haciaLaApi.on('error', (error) => {
+      if (!repetido && !tardo && !res.destroyed && cerroAlReutilizar(haciaLaApi, error) && sePuedeRepetir(req)) {
+        reenviar(req, res, numero, ruta, true);
+        return;
+      }
       // Si fue quien llamaba quien se fue, no es una falla de la API. Si la respuesta ya empezó, `pipeline` la cierra.
       if (!res.destroyed && !(res.headersSent && !tardo))
         fallar(motivoDe(error), tardo ? avisos.apiTardo : avisos.apiSinRespuesta);
@@ -95,7 +124,9 @@ export const crearPortero = (opciones: OpcionesDelPortero): Server => {
     res.on('close', () => {
       if (!res.writableFinished) haciaLaApi.destroy();
     });
-    req.pipe(haciaLaApi);
+    // Sin cuerpo no hay nada que pasar, y así se puede volver a enviar.
+    if (sinCuerpo(req)) haciaLaApi.end();
+    else req.pipe(haciaLaApi);
   };
 
   /** Decide si el pedido sigue. Si no sigue, dice qué se le contesta. */

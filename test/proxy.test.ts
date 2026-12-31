@@ -363,3 +363,45 @@ describe('otros bordes del proxy', () => {
     assert.equal((await llamar(portero, { cabeceras: con })).estado, 502);
   });
 });
+
+describe('cuando la API cierra una conexión que se iba a reutilizar', () => {
+  /** Contesta el primer pedido de cada conexión y corta al recibir el segundo. */
+  const montarCortante = async (t: TestContext) => {
+    const usadas = new WeakSet<object>();
+    const vistos: string[] = [];
+    const montaje = await montar(t, (req, res) => {
+      vistos.push(req.method ?? '');
+      if (usadas.has(req.socket)) return void req.socket.destroy();
+      usadas.add(req.socket);
+      res.end('ok');
+    });
+    await llamar(montaje.portero, { cabeceras: montaje.con });
+    await dormir(20);
+    return { ...montaje, vistos };
+  };
+
+  it('repite en una conexión nueva lo que se puede repetir, contando un solo pedido', async (t) => {
+    const { portero, con, usados } = await montarCortante(t);
+    assert.equal((await llamar(portero, { cabeceras: con })).estado, 200);
+    assert.equal(usados(), 2);
+  });
+
+  it('no repite un POST: la API pudo haberlo hecho', async (t) => {
+    const { portero, con, vistos } = await montarCortante(t);
+    assert.equal((await llamar(portero, { metodo: 'POST', cabeceras: con, cuerpo: 'x' })).estado, 502);
+    assert.deepEqual(vistos, ['GET', 'POST']);
+  });
+});
+
+it('probar llaves inventadas no espera el candado de escritura', async (t) => {
+  const carpeta = carpetaTemporal(t);
+  const base = abrirBase(carpeta);
+  const otra = abrirBase(carpeta);
+  t.after(() => {
+    otra.exec('ROLLBACK');
+    otra.close();
+    base.close();
+  });
+  otra.exec('BEGIN IMMEDIATE');
+  assert.equal(almacenDeLlaves(base).admitir('pj_inventada').tipo, 'desconocida');
+});
