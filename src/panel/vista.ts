@@ -24,7 +24,7 @@ th,td{border:0;padding:.25rem .5rem}
 td::before{content:attr(data-titulo) ": ";font-weight:600}
 }`;
 
-export const POLITICA = `default-src 'none'; style-src 'sha256-${createHash('sha256').update(ESTILO).digest('base64')}'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
+export const POLITICA = `default-src 'none'; style-src 'sha256-${createHash('sha256').update(ESTILO).digest('base64')}'; img-src data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
 
 const ENTIDADES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
@@ -54,8 +54,16 @@ const tabla = (llaves: Resumen[]): string =>
     : `<table><thead><tr><th scope="col">Llave</th><th scope="col">Límite</th><th scope="col">Hoy</th>
 <th scope="col">Este mes</th><th scope="col">Estado</th></tr></thead><tbody>${llaves.map(fila).join('')}</tbody></table>`;
 
+/** Lo que se escribió en el formulario, para no perderlo si algo está mal. */
+export interface Escrito {
+  nombre: string;
+  porMinuto: string;
+  porMes: string;
+}
+
 export interface Aviso {
   errores?: string[];
+  escrito?: Escrito;
   nueva?: { nombre: string; llave: string };
 }
 
@@ -66,17 +74,26 @@ const avisoDe = ({ errores, nueva }: Aviso): string => {
 Cópiala ahora: no se vuelve a mostrar.</p><p><code>${nueva.llave}</code></p></div>`;
 };
 
-export const pagina = (llaves: Resumen[], aviso: Aviso = {}): string => `<!doctype html>
+const ICONO = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M2 14V3h3v11zM5 5h9v3H5z" fill="#c2410c"/></svg>')}`;
+const VACIO: Escrito = { nombre: '', porMinuto: '60', porMes: '10000' };
+
+const formularioDe = ({
+  nombre,
+  porMinuto,
+  porMes,
+}: Escrito): string => `<form class="nueva" method="post" action="/llaves">
+<label>Nombre<input name="nombre" required maxlength="${MAXIMOS.nombre}" autocomplete="off" value="${escapar(nombre)}"></label>
+<label>Pedidos por minuto<input name="porMinuto" type="number" required min="1" max="${MAXIMOS.porMinuto}" value="${escapar(porMinuto)}"></label>
+<label>Pedidos por mes<input name="porMes" type="number" required min="1" max="${MAXIMOS.porMes}" value="${escapar(porMes)}"></label>
+<button>Crear llave</button></form>`;
+
+export const pagina = (llaves: Resumen[], zona: string, aviso: Aviso = {}): string => `<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Peaje</title><link rel="icon" href="data:,"><style>${ESTILO}</style></head><body><main>
-<h1>Peaje</h1><p>Quién usa tu API y cuánto. Los días y los meses se cuentan en UTC.</p>
+<title>Peaje</title><link rel="icon" href="${ICONO}"><style>${ESTILO}</style></head><body><main>
+<h1>Peaje</h1><p>Quién usa tu API y cuánto. Los días y los meses van con la hora de ${escapar(zona)}.</p>
 ${avisoDe(aviso)}
 <h2>Nueva llave</h2>
-<form class="nueva" method="post" action="/llaves">
-<label>Nombre<input name="nombre" required maxlength="${MAXIMOS.nombre}" autocomplete="off"></label>
-<label>Pedidos por minuto<input name="porMinuto" type="number" required min="1" max="${MAXIMOS.porMinuto}" value="60"></label>
-<label>Pedidos por mes<input name="porMes" type="number" required min="1" max="${MAXIMOS.porMes}" value="10000"></label>
-<button>Crear llave</button></form>
+${formularioDe(aviso.escrito ?? VACIO)}
 <h2>Llaves</h2><p><a href="/">Actualizar</a></p>
 ${tabla(llaves)}
 </main></body></html>`;

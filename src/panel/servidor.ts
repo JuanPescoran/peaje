@@ -1,7 +1,8 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Llaves } from '../datos/llaves.ts';
 import type { Contadores } from '../http/contadores.ts';
+import { huellaDe } from '../huella.ts';
 import { motivoDe, type Registrar } from '../registro.ts';
 import { revisarLlave } from '../reglas/llave.ts';
 import { type Aviso, POLITICA, pagina } from './vista.ts';
@@ -9,6 +10,7 @@ import { type Aviso, POLITICA, pagina } from './vista.ts';
 export interface OpcionesDelPanel {
   llaves: Llaves;
   clave: string;
+  zona: string;
   contadores: Contadores;
   comprobarBase: () => void;
   registrar: Registrar;
@@ -16,14 +18,12 @@ export interface OpcionesDelPanel {
 
 const MAXIMO_DEL_FORMULARIO = 4096;
 
-const huella = (texto: string) => createHash('sha256').update(texto).digest();
-
 /** Cualquier usuario; la clave va como contraseña de HTTP Basic. */
 const tieneLaClave = (req: IncomingMessage, esperada: Buffer): boolean => {
   const [tipo, datos] = (req.headers.authorization ?? '').split(' ');
   if (tipo?.toLowerCase() !== 'basic' || !datos) return false;
   const par = Buffer.from(datos, 'base64').toString();
-  return timingSafeEqual(huella(par.slice(par.indexOf(':') + 1)), esperada);
+  return timingSafeEqual(huellaDe(par.slice(par.indexOf(':') + 1)), esperada);
 };
 
 /** Un formulario de otra página llevaría la clave que el navegador recuerda: solo se aceptan los propios. */
@@ -50,10 +50,10 @@ const responder = (res: ServerResponse, estado: number, tipo: string, cuerpo: st
 };
 const texto = (res: ServerResponse, estado: number, cuerpo: string) => responder(res, estado, 'text/plain', cuerpo);
 
-export const crearPanel = ({ llaves, clave, contadores, comprobarBase, registrar }: OpcionesDelPanel): Server => {
-  const esperada = huella(clave);
+export const crearPanel = ({ llaves, clave, zona, contadores, comprobarBase, registrar }: OpcionesDelPanel): Server => {
+  const esperada = huellaDe(clave);
   const mostrar = (res: ServerResponse, estado: number, aviso?: Aviso) =>
-    responder(res, estado, 'text/html', pagina(llaves.listar(), aviso));
+    responder(res, estado, 'text/html', pagina(llaves.listar(), zona, aviso));
 
   const salud = (res: ServerResponse) => {
     let puede = true;
@@ -70,15 +70,16 @@ export const crearPanel = ({ llaves, clave, contadores, comprobarBase, registrar
   const crear = async (req: IncomingMessage, res: ServerResponse) => {
     const datos = await leerFormulario(req);
     if (!datos) return texto(res, 413, 'El formulario es demasiado grande.');
-    const revision = revisarLlave({
+    const escrito = {
       nombre: datos.get('nombre') ?? '',
       porMinuto: datos.get('porMinuto') ?? '',
       porMes: datos.get('porMes') ?? '',
-    });
-    if (!revision.valida) return mostrar(res, 400, { errores: revision.errores });
+    };
+    const revision = revisarLlave(escrito);
+    if (!revision.valida) return mostrar(res, 400, { errores: revision.errores, escrito });
     const { nombre } = revision.llave;
     const llave = llaves.crear(revision.llave);
-    if (!llave) return mostrar(res, 409, { errores: [`Ya existe una llave llamada «${nombre}».`] });
+    if (!llave) return mostrar(res, 409, { errores: [`Ya existe una llave llamada «${nombre}».`], escrito });
     return mostrar(res, 201, { nueva: { nombre, llave } });
   };
 

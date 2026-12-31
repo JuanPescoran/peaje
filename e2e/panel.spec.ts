@@ -45,6 +45,8 @@ const sinDesborde = async (page: Page) =>
 
 test('crear una llave, gastarla, verlo en el panel y apagarla', async ({ page, request }, info) => {
   const nombre = `Aplicación móvil ${info.project.name}`;
+  const errores: string[] = [];
+  page.on('console', (mensaje) => mensaje.type() === 'error' && errores.push(mensaje.text()));
   await page.goto(panel);
   await sinFallasDeAcceso(page);
 
@@ -75,4 +77,5 @@ test('crear una llave, gastarla, verlo en el panel y apagarla', async ({ page, r
   await page.keyboard.press('Enter');
   await expect(page.getByRole('row').filter({ hasText: nombre })).toContainText('Apagada');
   expect((await request.get(peaje, { headers: { 'X-API-Key': llave } })).status()).toBe(401);
+  expect(errores).toEqual([]);
 });
