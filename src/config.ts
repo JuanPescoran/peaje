@@ -11,6 +11,7 @@ export interface Config {
   clave: string;
   esperaMs: number;
   maximoALaVez: number;
+  zona: string;
 }
 
 export const API_DE_EJEMPLO = 'http://127.0.0.1:4000';
@@ -32,6 +33,15 @@ const direccionDeLaApi = (texto: string): URL => {
     throw new Error('PEAJE_API debe ser solo el origen, como http://127.0.0.1:4000, sin ruta ni usuario.');
   }
   return url;
+};
+
+/** La zona de la computadora, o la que se diga. En Docker la computadora está en UTC. */
+const zonaHoraria = (texto = Intl.DateTimeFormat().resolvedOptions().timeZone): string => {
+  try {
+    return new Intl.DateTimeFormat('es', { timeZone: texto }).resolvedOptions().timeZone;
+  } catch {
+    throw new Error(`PEAJE_ZONA debe ser una zona como America/Lima, y es «${texto}».`);
+  }
 };
 
 /** Lee la clave del panel o la crea. Dos Peajes que arrancan a la vez terminan con la misma. */
@@ -68,5 +78,6 @@ export const leerConfig = (env: NodeJS.ProcessEnv): Config => {
     clave,
     esperaMs: entero(env, 'PEAJE_ESPERA_MS', 30_000, 600_000),
     maximoALaVez: entero(env, 'PEAJE_MAXIMO_A_LA_VEZ', 500, 10_000),
+    zona: zonaHoraria(env.PEAJE_ZONA || undefined),
   };
 };

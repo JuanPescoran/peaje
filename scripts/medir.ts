@@ -41,7 +41,7 @@ const unaOperacion = (cual: string, n: number) => {
   const { base, almacen, claves } = cual === 'admitir' ? sembrar(carpeta, 1, n) : sembrar(carpeta, n);
   const inicio = performance.now();
   if (cual === 'admitir') for (let i = 0; i < 1000; i++) almacen.admitir(claves[0] ?? '');
-  else pagina(almacen.listar());
+  else pagina(almacen.listar(), 'UTC');
   console.log(`medida: ${(performance.now() - inicio) / 1000}`);
   base.close();
   rmSync(carpeta, { recursive: true, force: true });

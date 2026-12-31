@@ -5,6 +5,7 @@ x-peaje: &peaje
   restart: unless-stopped
   environment:
     PEAJE_API: http://api:4000
+    PEAJE_ZONA: ${PEAJE_ZONA:-America/Lima}
   volumes:
     - datos:/datos
   depends_on:

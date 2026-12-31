@@ -4,6 +4,8 @@ export interface Consumo {
   porMinuto: number;
   porMes: number;
   usadosEnElMes: number;
+  /** Cuándo empieza el mes que sigue, en la zona de este Peaje. */
+  mesSiguiente: number;
   /** Momento del pedido admitido que ocupa el puesto `porMinuto` contando desde el último, si ya hubo tantos. */
   marca: number | null;
 }
@@ -12,12 +14,27 @@ export type Limite = 'minuto' | 'mes';
 
 export type Decision = { entra: true } | { entra: false; limite: Limite; vuelve: number };
 
-/** El día de calendario en UTC, como `2026-12-31`. */
-export const diaDe = (momento: number): string => new Date(momento).toISOString().slice(0, 10);
+export interface Calendario {
+  /** El día de calendario en esa zona, como `2026-12-31`. */
+  diaDe(momento: number): string;
+  inicioDelMesSiguiente(momento: number): number;
+}
 
-export const inicioDelMesSiguiente = (momento: number): number => {
-  const fecha = new Date(momento);
-  return Date.UTC(fecha.getUTCFullYear(), fecha.getUTCMonth() + 1, 1);
+/** Los días y los meses de una zona horaria, como `America/Lima`. */
+export const calendarioDe = (zona: string): Calendario => {
+  const formato = new Intl.DateTimeFormat('sv-SE', { timeZone: zona, dateStyle: 'short', timeStyle: 'medium' });
+  /** La hora de pared de la zona, leída como si fuera UTC. */
+  const enPared = (momento: number): number => Date.parse(`${formato.format(momento).replace(' ', 'T')}Z`);
+  return {
+    diaDe: (momento) => formato.format(momento).slice(0, 10),
+    inicioDelMesSiguiente: (momento) => {
+      const hoy = new Date(enPared(momento));
+      const buscado = Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() + 1, 1);
+      // Dos vueltas: la diferencia con UTC puede cambiar entre hoy y el día 1.
+      const cerca = buscado - (enPared(buscado) - buscado);
+      return cerca - (enPared(cerca) - buscado);
+    },
+  };
 };
 
 /**
@@ -27,7 +44,7 @@ export const inicioDelMesSiguiente = (momento: number): number => {
 export const decidir = (ahora: number, consumo: Consumo): Decision => {
   const frenos: { limite: Limite; vuelve: number }[] = [];
   if (consumo.usadosEnElMes >= consumo.porMes) {
-    frenos.push({ limite: 'mes', vuelve: inicioDelMesSiguiente(ahora) });
+    frenos.push({ limite: 'mes', vuelve: consumo.mesSiguiente });
   }
   // Una marca a más de una ventana en el futuro solo sale de un reloj que se atrasó: no frena.
   if (consumo.marca !== null && Math.abs(ahora - consumo.marca) < VENTANA_MS) {
